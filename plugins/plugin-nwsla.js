@@ -9,7 +9,7 @@ class NWSla extends LitElement {
       description: 'SLA Tracker with visual urgency states and modes: Countdown, Split, Pill, Card',
       iconUrl: 'https://ciliace.github.io/cdnntx/images/icons/icon-nwslacountdown.svg',
       groupName: 'Visual',
-      version: '1.0',
+      version: '1.2',
       properties: {
         deadline: {
           type: 'string',
@@ -40,13 +40,6 @@ class NWSla extends LitElement {
           defaultValue: '',
           maxLength: 80
         },
-        timeFormat: {
-          type: 'string',
-          title: 'Time Format',
-          description: 'TimeTokens: DD=days  HH=hours  MM=minutes  SS=seconds. Example: DD HH:MM:SS',
-          defaultValue: 'DD HH:MM:SS',
-          maxLength: 30
-        },
         showDeadline: {
           type: 'boolean',
           title: 'Show Deadline',
@@ -56,35 +49,35 @@ class NWSla extends LitElement {
         minWidth: {
           type: 'string',
           title: 'Min Width',
-          description: 'Minimum width in px or % (e.g. "300px", "50%"). Stretches to 100% of parent by default.',
+          description: 'Minimum width in px or % (e.g. "300px", "50%").',
           defaultValue: '',
           maxLength: 20
         },
         locale: {
           type: 'string',
           title: 'Locale',
-          description: 'Locale for date/time display (e.g. "en-US", "fr-FR", "ja-JP"). Defaults to browser locale.',
+          description: 'Locale for date/time display (e.g. "en-US", "fr-FR"). Defaults to browser locale.',
           defaultValue: '',
           maxLength: 20
         },
         timeZone: {
           type: 'string',
           title: 'Time Zone',
-          description: 'Time zone for local time display (e.g. "Europe/London", "UTC"). Defaults to browser time zone.',
+          description: 'Time zone for local time display (e.g. "Europe/London", "UTC").',
           defaultValue: '',
           maxLength: 50
         },
         borderMode: {
           type: 'string',
           title: 'Border',
-          description: 'Border style: Standard (full border), Left (left accent only), Right (right accent only), None',
+          description: 'Border style: Standard | Left | Right | None',
           enum: ['Standard', 'Left', 'Right', 'None'],
           defaultValue: 'Standard'
         },
         background: {
           type: 'string',
           title: 'Background Color',
-          description: 'CSS color override for background (e.g. "#fff", "transparent"). Leave empty to use status default.',
+          description: 'CSS color override for background. Leave empty to use status default.',
           defaultValue: '',
           maxLength: 40
         },
@@ -98,7 +91,7 @@ class NWSla extends LitElement {
         hideFieldLabel: {
           type: 'boolean',
           title: 'Hide Field Label',
-          description: 'When enabled, attempts to hide the Nintex-rendered field label above this control.',
+          description: 'When enabled, hides the Nintex-rendered field label above this control.',
           defaultValue: false
         },
         slaValue: {
@@ -126,80 +119,165 @@ class NWSla extends LitElement {
 
   static get properties() {
     return {
-      deadline:          { type: String },
+      deadline:         { type: String },
       warningThreshold: { type: Number },
       displayMode:      { type: String },
       label:            { type: String },
       minWidth:         { type: String },
       locale:           { type: String },
       timeZone:         { type: String },
-      timeFormat:       { type: String },
       showDeadline:     { type: Boolean },
       borderMode:       { type: String },
       background:       { type: String },
       digitAlign:       { type: String },
       hideFieldLabel:   { type: Boolean },
       slaValue:         { type: Object },
-      _remaining:       { state: true },  // ms remaining (negative = overdue)
-      _totalMs:         { state: true }   // ms remaining at first tick, for % calc
+      _remaining:       { state: true },
+      _totalMs:         { state: true }
     };
   }
 
   constructor() {
     super();
     this.deadline          = '';
-    this.warningThreshold = 24;
-    this.displayMode      = 'Countdown';
-    this.label            = '';
-    this.timeFormat       = 'DD HH:MM:SS';
+    this.warningThreshold  = 24;
+    this.displayMode       = 'Countdown';
+    this.label             = '';
     this.showDeadline      = true;
-    this.minWidth         = '';
-    this.locale           = '';
-    this.timeZone         = '';
-    this.borderMode       = 'Standard';
-    this.background       = '';
-    this.digitAlign       = 'Left';
-    this.hideFieldLabel   = false;
-    this.slaValue         = null;
-    this._remaining       = null;
-    this._totalMs         = null;
-    this._timer           = null;
+    this.minWidth          = '';
+    this.locale            = '';
+    this.timeZone          = '';
+    this.borderMode        = 'Standard';
+    this.background        = '';
+    this.digitAlign        = 'Left';
+    this.hideFieldLabel    = false;
+    this.slaValue          = null;
+    this._remaining        = null;
+    this._totalMs          = null;
+    this._timer            = null;
+    // Emit tracking — only notify Nintex when status changes, never from tick
+    this._lastEmittedStatus  = null;
+    this._lastEmittedOverdue = null;
   }
 
   connectedCallback() {
     super.connectedCallback();
-    this._tick();
-    this._timer = setInterval(() => this._tick(), 1000);
+    this._startTimer();
     requestAnimationFrame(() => this._syncFieldLabel());
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    clearInterval(this._timer);
+    this._stopTimer();
+  }
+
+  // ── Timer management ────────────────────────────────────────────
+  // Timer interval adapts to precision needed:
+  // > 1 hour remaining  → update every 60s (no seconds shown)
+  // 1 hour → 1 min      → update every 60s (no seconds shown)
+  // < 1 min             → update every 1s  (seconds shown)
+  _startTimer() {
+    this._stopTimer();
+    this._tick();
+    const interval = this._timerInterval();
+    this._timer = setInterval(() => {
+      this._tick();
+      // Re-evaluate interval when precision boundary is crossed
+      const newInterval = this._timerInterval();
+      if (newInterval !== this._currentInterval) {
+        this._startTimer(); // restart with new interval
+      }
+    }, interval);
+    this._currentInterval = interval;
+  }
+
+  _stopTimer() {
+    if (this._timer) {
+      clearInterval(this._timer);
+      this._timer = null;
+    }
+  }
+
+  _timerInterval() {
+    if (this._remaining === null) return 60000;
+    const absMs = Math.abs(this._remaining);
+    // Show seconds only when < 1 minute remaining or < 1 minute overdue
+    return absMs < 60000 ? 1000 : 60000;
+  }
+
+  // ── Core tick — display only, NO Nintex emit ─────────────────────
+  // This is the key best-practice fix: the timer only updates internal
+  // display state. Nintex is notified separately only on status change.
+  _tick() {
+    if (!this.deadline) { this._remaining = null; this.requestUpdate(); return; }
+    const due = new Date(this.deadline).getTime();
+    if (isNaN(due)) { this._remaining = null; this.requestUpdate(); return; }
+    const now = Date.now();
+    if (this._totalMs === null) this._totalMs = due - now;
+    this._remaining = due - now;
+    this.requestUpdate(); // display update only
+  }
+
+  // ── Nintex emit — called from updated() only, on status change ───
+  // Completely decoupled from the tick. updated() is the correct LitElement
+  // lifecycle hook for side effects after a render cycle completes.
+  _emitIfStatusChanged() {
+    const currentStatus  = this._status;
+    const currentOverdue = this._remaining !== null && this._remaining <= 0;
+    if (
+      currentStatus  === this._lastEmittedStatus &&
+      currentOverdue === this._lastEmittedOverdue
+    ) return;
+    this._lastEmittedStatus  = currentStatus;
+    this._lastEmittedOverdue = currentOverdue;
+    this.dispatchEvent(new CustomEvent('ntx-value-change', {
+      bubbles: true, cancelable: false, composed: true,
+      detail: {
+        status:           currentStatus,
+        remainingHours:   this._remaining === null ? 0 : Math.max(0, this._remaining / 3600000),
+        percentRemaining: this._pct,
+        isOverdue:        currentOverdue
+      }
+    }));
   }
 
   updated(changed) {
+    // Restart timer and reset totals when deadline changes
     if (changed.has('deadline')) {
       this._totalMs = null;
-      this._tick();
+      this._lastEmittedStatus  = null;
+      this._lastEmittedOverdue = null;
+      this._startTimer();
     }
     if (changed.has('hideFieldLabel')) {
       this._syncFieldLabel();
     }
+    // Emit to Nintex here — after render, decoupled from tick
+    // slaValue changes come back as updated() too, but the status
+    // guard prevents re-emitting the same value → no loop
+    if (this._remaining !== null) {
+      this._emitIfStatusChanged();
+    }
   }
 
-  _tick() {
-    if (!this.deadline) { this._remaining = null; return; }
-    const due = new Date(this.deadline).getTime();
-    if (isNaN(due)) { this._remaining = null; return; }
-    const now = Date.now();
-    if (this._totalMs === null) this._totalMs = due - now;
-    this._remaining = due - now;
-    this._emitStatus();
-    this.requestUpdate();
+  // ── Smart precision format ───────────────────────────────────────
+  // Days + hours: always shown
+  // Minutes: shown when < 1 hour remaining/overdue
+  // Seconds: shown only when < 1 minute remaining/overdue
+  _smartFormat(ms) {
+    if (ms === null) return null;
+    const abs     = Math.abs(Math.floor(ms / 1000));
+    const overdue = ms <= 0;
+    const d = Math.floor(abs / 86400);
+    const h = Math.floor((abs % 86400) / 3600);
+    const m = Math.floor((abs % 3600) / 60);
+    const s = abs % 60;
+    // Precision tiers based on absolute remaining time
+    const showMinutes = abs < 3600;   // < 1 hour
+    const showSeconds = abs < 60;     // < 1 minute
+    return { overdue, d, h, m, s, showMinutes, showSeconds };
   }
 
-  /* Normalise a boolean property that Nintex may deliver as the string "false" */
   _bool(v, defaultVal = true) {
     if (v === undefined || v === null) return defaultVal;
     if (typeof v === 'boolean') return v;
@@ -219,18 +297,6 @@ class NWSla extends LitElement {
     return Math.max(0, Math.min(100, Math.round((this._remaining / this._totalMs) * 100)));
   }
 
-  _format(ms) {
-    if (ms === null) return null;
-    const abs = Math.abs(Math.floor(ms / 1000));
-    return {
-      overdue: ms <= 0,
-      d: Math.floor(abs / 86400),
-      h: Math.floor((abs % 86400) / 3600),
-      m: Math.floor((abs % 3600) / 60),
-      s: abs % 60
-    };
-  }
-
   _pad(n) { return String(Math.abs(n)).padStart(2, '0'); }
 
   _formatDueDate() {
@@ -245,9 +311,7 @@ class NWSla extends LitElement {
         day: 'numeric', hour: '2-digit', minute: '2-digit',
         ...(timeZone ? { timeZone, timeZoneName: 'short' } : {})
       }).format(due);
-    } catch (_) {
-      return due.toLocaleString(locale);
-    }
+    } catch (_) { return due.toLocaleString(locale); }
   }
 
   _formatDueDateUTC() {
@@ -261,9 +325,7 @@ class NWSla extends LitElement {
         hour: '2-digit', minute: '2-digit',
         timeZone: 'UTC', timeZoneName: 'short'
       }).format(due);
-    } catch (_) {
-      return due.toUTCString();
-    }
+    } catch (_) { return due.toUTCString(); }
   }
 
   _outerStyle() {
@@ -296,29 +358,34 @@ class NWSla extends LitElement {
     }
   }
 
-  _emitStatus() {
-    this.dispatchEvent(new CustomEvent('ntx-value-change', {
-      bubbles: true, cancelable: false, composed: true,
-      detail: {
-        status:           this._status,
-        remainingHours:   this._remaining === null ? 0 : Math.max(0, this._remaining / 3600000),
-        percentRemaining: this._pct,
-        isOverdue:        this._remaining !== null && this._remaining <= 0
-      }
-    }));
+  // ── Smart digit blocks renderer ──────────────────────────────────
+  _renderDigits(f, cls = {}) {
+    if (!f) return '';
+    const c = { block: 'digit-block', val: 'digit-val', unit: 'digit-unit', sep: 'colon', ...cls };
+    const blocks = [];
+    // Days — always shown
+    blocks.push(html`<div class="${c.block}"><span class="${c.val}">${f.d}</span><span class="${c.unit}">days</span></div>`);
+    // Hours — always shown
+    if (blocks.length) blocks.push(html`<span class="${c.sep}"> </span>`);
+    blocks.push(html`<div class="${c.block}"><span class="${c.val}">${this._pad(f.h)}</span><span class="${c.unit}">hrs</span></div>`);
+    // Minutes — shown when < 1 hour
+    if (f.showMinutes) {
+      blocks.push(html`<span class="${c.sep}">:</span>`);
+      blocks.push(html`<div class="${c.block}"><span class="${c.val}">${this._pad(f.m)}</span><span class="${c.unit}">min</span></div>`);
+    }
+    // Seconds — shown when < 1 minute
+    if (f.showSeconds) {
+      blocks.push(html`<span class="${c.sep}">:</span>`);
+      blocks.push(html`<div class="${c.block}"><span class="${c.val}">${this._pad(f.s)}</span><span class="${c.unit}">sec</span></div>`);
+    }
+    return blocks;
   }
 
   static get styles() {
     return css`
-      :host {
-        display: block;
-        width: 100%;
-        font-family: var(--ntx-form-theme-font-family, system-ui, -apple-system, sans-serif);
-        box-sizing: border-box;
-      }
+      :host { display: block; width: 100%; font-family: var(--ntx-form-theme-font-family, system-ui, -apple-system, sans-serif); box-sizing: border-box; }
       *, *::before, *::after { box-sizing: inherit; }
 
-      /* ── Status tokens ── */
       .ok {
         --c-bg:  color-mix(in srgb, var(--ntx-form-theme-color-primary, #3b82f6) 8%, white);
         --c-bd:  color-mix(in srgb, var(--ntx-form-theme-color-primary, #3b82f6) 35%, white);
@@ -326,211 +393,82 @@ class NWSla extends LitElement {
         --c-val: var(--ntx-form-theme-color-primary, #1e40af);
         --c-sub: var(--ntx-form-theme-color-primary, #2563eb);
         --c-bar: var(--ntx-form-theme-color-primary, #3b82f6);
-        --c-dot: var(--ntx-form-theme-color-primary, #3b82f6);
         --c-glow: color-mix(in srgb, var(--ntx-form-theme-color-primary, #3b82f6) 30%, transparent);
       }
-      .warning { --c-bg:#fffbeb; --c-bd:#fcd34d; --c-txt:#92400e; --c-val:#92400e; --c-sub:#d97706; --c-bar:#f59e0b; --c-dot:#f59e0b; --c-glow:rgba(245,158,11,.35); }
-      .overdue { --c-bg:#fef2f2; --c-bd:#fca5a5; --c-txt:#b91c1c; --c-val:#b91c1c; --c-sub:#ef4444; --c-bar:#ef4444; --c-dot:#ef4444; --c-glow:rgba(239,68,68,.4); }
-      .unknown {
-        --c-bg:  var(--ntx-form-theme-color-background, #f9fafb);
-        --c-bd:  var(--ntx-form-theme-color-field-border, #e5e7eb);
-        --c-txt: var(--ntx-form-theme-color-label, #9ca3af);
-        --c-val: var(--ntx-form-theme-color-label, #6b7280);
-        --c-sub: var(--ntx-form-theme-color-label, #9ca3af);
-        --c-bar: #d1d5db; --c-dot: #9ca3af; --c-glow: transparent;
-      }
+      .warning { --c-bg:#fffbeb; --c-bd:#fcd34d; --c-txt:#92400e; --c-val:#92400e; --c-sub:#d97706; --c-bar:#f59e0b; --c-glow:rgba(245,158,11,.35); }
+      .overdue { --c-bg:#fef2f2; --c-bd:#fca5a5; --c-txt:#b91c1c; --c-val:#b91c1c; --c-sub:#ef4444; --c-bar:#ef4444; --c-glow:rgba(239,68,68,.4); }
+      .unknown { --c-bg:var(--ntx-form-theme-color-background,#f9fafb); --c-bd:var(--ntx-form-theme-color-field-border,#e5e7eb); --c-txt:#9ca3af; --c-val:#6b7280; --c-sub:#9ca3af; --c-bar:#d1d5db; --c-glow:transparent; }
 
-      /* ── Animations ── */
-      @keyframes pulse-glow {
-        0%,100% { box-shadow: 0 0 0 0 var(--c-glow); }
-        50%      { box-shadow: 0 0 0 6px var(--c-glow); }
-      }
-      @keyframes blink {
-        0%,100% { opacity: 1; }
-        50%      { opacity: .3; }
-      }
+      @keyframes pulse-glow { 0%,100% { box-shadow:0 0 0 0 var(--c-glow); } 50% { box-shadow:0 0 0 6px var(--c-glow); } }
 
-      /* ════════════════════════════════
-         MODE: countdown
-      ════════════════════════════════ */
-      .cd-root {
-        border-radius: 12px;
-        padding: 18px 20px 14px;
-        border: 1.5px solid var(--c-bd);
-        background: var(--c-bg);
-        transition: border-color .4s, background .4s;
-        width: 100%;
-      }
-      .warning .cd-root,
-      .overdue .cd-root { animation: pulse-glow 2.4s ease infinite; }
+      /* Countdown */
+      .cd-root { border-radius:12px; padding:18px 20px 14px; border:1.5px solid var(--c-bd); background:var(--c-bg); transition:border-color .4s,background .4s; width:100%; }
+      .warning .cd-root, .overdue .cd-root { animation:pulse-glow 2.4s ease infinite; }
+      .cd-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+      .cd-label  { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--c-txt); }
+      .cd-badge  { font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; padding:2px 8px; border-radius:999px; color:#fff; background:var(--c-val); }
+      .cd-digits { display:flex; align-items:flex-end; gap:4px; margin-bottom:14px; flex-wrap:wrap; justify-content:var(--dig-align,flex-start); }
+      .digit-block { display:flex; flex-direction:column; align-items:center; }
+      .digit-val   { font-size:clamp(26px,5vw,38px); font-weight:800; line-height:1; font-variant-numeric:tabular-nums; letter-spacing:-.02em; color:var(--c-val); min-width:46px; text-align:center; transition:color .4s; }
+      .digit-unit  { font-size:10px; color:#9ca3af; text-transform:uppercase; letter-spacing:.06em; margin-top:3px; }
+      .colon       { font-size:26px; font-weight:700; color:#d1d5db; line-height:1.15; padding-bottom:14px; }
+      .cd-empty-txt { font-size:13px; color:var(--c-sub); margin-bottom:10px; }
+      .cd-footer   { display:flex; justify-content:space-between; font-size:11px; color:var(--c-sub); margin-top:10px; }
+      .due-utc     { display:block; font-size:10px; color:#9ca3af; margin-top:2px; }
 
-      .cd-header {
-        display: flex; align-items: center;
-        justify-content: space-between; margin-bottom: 14px;
-      }
-      .cd-label {
-        font-size: 11px; font-weight: 700;
-        letter-spacing: .08em; text-transform: uppercase;
-        color: var(--c-txt);
-      }
-      .cd-badge {
-        font-size: 10px; font-weight: 700; letter-spacing: .06em;
-        text-transform: uppercase; padding: 2px 8px; border-radius: 999px;
-        color: #fff; background: var(--c-val);
-      }
-      .cd-digits { display: flex; align-items: flex-end; gap: 4px; margin-bottom: 14px; flex-wrap: wrap; justify-content: var(--dig-align, flex-start); }
-      .digit-block { display: flex; flex-direction: column; align-items: center; }
-      .digit-val {
-        font-size: clamp(26px, 5vw, 38px);
-        font-weight: 800; line-height: 1;
-        font-variant-numeric: tabular-nums; letter-spacing: -.02em;
-        color: var(--c-val); min-width: 46px; text-align: center;
-        transition: color .4s;
-      }
-      .digit-unit {
-        font-size: 10px; color: #9ca3af;
-        text-transform: uppercase; letter-spacing: .06em; margin-top: 3px;
-      }
-      .colon {
-        font-size: 26px; font-weight: 700; color: #d1d5db;
-        line-height: 1.15; padding-bottom: 14px;
-      }
-      .cd-empty-txt { font-size: 13px; color: var(--c-sub); margin-bottom: 10px; }
-      .cd-footer    { display: flex; justify-content: space-between; font-size: 11px; color: var(--c-sub); margin-top: 10px; }
-      .due-utc        { display: block; font-size: 10px; color: #9ca3af; margin-top: 2px; }
+      /* Split */
+      .split-root    { display:flex; align-items:stretch; border-radius:12px; overflow:hidden; border:1.5px solid var(--c-bd); width:100%; transition:border-color .4s; }
+      .warning .split-root, .overdue .split-root { animation:pulse-glow 2.4s ease infinite; }
+      .split-accent  { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:18px 20px; min-width:76px; flex-shrink:0; background:var(--c-bar); color:#fff; transition:background .4s; }
+      .split-icon    { font-size:26px; line-height:1; margin-bottom:5px; }
+      .split-status-lbl { font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; opacity:.9; text-align:center; white-space:nowrap; }
+      .split-content { display:flex; flex-direction:column; justify-content:center; padding:16px 20px; flex:1; min-width:0; background:var(--c-bg); transition:background .4s; }
+      .split-digits  { display:flex; align-items:flex-end; gap:3px; flex-wrap:wrap; justify-content:var(--dig-align,flex-start); margin-bottom:6px; }
+      .split-dblock  { display:flex; flex-direction:column; align-items:center; }
+      .split-dval    { font-size:clamp(18px,3vw,26px); font-weight:800; line-height:1; font-variant-numeric:tabular-nums; letter-spacing:-.02em; color:var(--c-val); min-width:34px; text-align:center; transition:color .4s; }
+      .split-dunit   { font-size:9px; color:#9ca3af; text-transform:uppercase; letter-spacing:.05em; margin-top:3px; }
+      .split-colon   { font-size:20px; font-weight:700; color:#d1d5db; line-height:1.15; padding-bottom:11px; }
+      .split-empty   { font-size:13px; color:var(--c-sub); }
+      .split-due     { font-size:12px; color:var(--c-sub); line-height:1.5; }
+      .split-due strong { display:block; font-size:13px; font-weight:600; color:var(--c-val); }
 
-      /* ════════════════════════════════
-         MODE: split
-      ════════════════════════════════ */
-      .split-root {
-        display: flex; align-items: stretch;
-        border-radius: 12px; overflow: hidden;
-        border: 1.5px solid var(--c-bd); width: 100%;
-        transition: border-color .4s;
-      }
-      .warning .split-root,
-      .overdue .split-root { animation: pulse-glow 2.4s ease infinite; }
-      .split-accent {
-        display: flex; flex-direction: column;
-        align-items: center; justify-content: center;
-        padding: 18px 20px; min-width: 76px; flex-shrink: 0;
-        background: var(--c-bar); color: #fff;
-        transition: background .4s;
-      }
-      .split-icon { font-size: 26px; line-height: 1; margin-bottom: 5px; }
-      .split-status-lbl {
-        font-size: 9px; font-weight: 700; letter-spacing: .1em;
-        text-transform: uppercase; opacity: .9; text-align: center;
-        white-space: nowrap;
-      }
-      .split-content {
-        display: flex; flex-direction: column; justify-content: center;
-        padding: 16px 20px; flex: 1; min-width: 0;
-        background: var(--c-bg); transition: background .4s;
-      }
-      .split-digits {
-        display: flex; align-items: flex-end; gap: 3px; flex-wrap: wrap;
-        justify-content: var(--dig-align, flex-start); margin-bottom: 6px;
-      }
-      .split-dblock { display: flex; flex-direction: column; align-items: center; }
-      .split-dval {
-        font-size: clamp(18px, 3vw, 26px); font-weight: 800; line-height: 1;
-        font-variant-numeric: tabular-nums; letter-spacing: -.02em;
-        color: var(--c-val); min-width: 34px; text-align: center; transition: color .4s;
-      }
-      .split-dunit { font-size: 9px; color: #9ca3af; text-transform: uppercase; letter-spacing: .05em; margin-top: 3px; }
-      .split-colon { font-size: 20px; font-weight: 700; color: #d1d5db; line-height: 1.15; padding-bottom: 11px; }
-      .split-empty { font-size: 13px; color: var(--c-sub); }
-      .split-due   { font-size: 12px; color: var(--c-sub); line-height: 1.5; }
-      .split-due strong { display: block; font-size: 13px; font-weight: 600; color: var(--c-val); }
+      /* Pill */
+      .pill-root  { display:block; width:100%; }
+      .pill       { display:flex; align-items:center; gap:10px; flex-wrap:wrap; border-radius:12px; padding:12px 18px; border:1.5px solid var(--c-bd); background:var(--c-bg); transition:border-color .4s,background .4s; }
+      .warning .pill, .overdue .pill { animation:pulse-glow 2.4s ease infinite; }
+      .pill-lbl   { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--c-txt); flex-shrink:0; }
+      .pill-sep   { width:1px; height:22px; background:var(--c-bd); flex-shrink:0; }
+      .pill-cd    { display:flex; align-items:flex-end; gap:2px; flex:1; justify-content:var(--dig-align,flex-start); }
+      .pill-dblock { display:flex; flex-direction:column; align-items:center; }
+      .pill-dval  { font-size:22px; font-weight:800; line-height:1; color:var(--c-val); font-variant-numeric:tabular-nums; min-width:30px; text-align:center; transition:color .4s; }
+      .pill-dunit { font-size:8px; color:#9ca3af; text-transform:uppercase; letter-spacing:.04em; margin-top:2px; }
+      .pill-colon { font-size:16px; font-weight:700; color:#d1d5db; padding-bottom:12px; }
+      .pill-msg   { font-size:14px; font-weight:700; color:var(--c-val); flex:1; }
+      .pill-due   { font-size:11px; color:var(--c-sub); width:100%; margin-top:2px; }
 
-      /* ════════════════════════════════
-         MODE: pill (countdown digits)
-      ════════════════════════════════ */
-      .pill-root { display: block; width: 100%; }
-      .pill {
-        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-        border-radius: 12px; padding: 12px 18px;
-        border: 1.5px solid var(--c-bd); background: var(--c-bg);
-        transition: border-color .4s, background .4s;
-      }
-      .warning .pill,
-      .overdue .pill { animation: pulse-glow 2.4s ease infinite; }
-      .pill-lbl {
-        font-size: 11px; font-weight: 700; letter-spacing: .07em;
-        text-transform: uppercase; color: var(--c-txt); flex-shrink: 0;
-      }
-      .pill-sep { width: 1px; height: 22px; background: var(--c-bd); flex-shrink: 0; }
-      .pill-cd { display: flex; align-items: flex-end; gap: 2px; flex: 1; justify-content: var(--dig-align, flex-start); }
-      .pill-dblock { display: flex; flex-direction: column; align-items: center; }
-      .pill-dval {
-        font-size: 22px; font-weight: 800; line-height: 1;
-        color: var(--c-val); font-variant-numeric: tabular-nums;
-        min-width: 30px; text-align: center; transition: color .4s;
-      }
-      .pill-dunit { font-size: 8px; color: #9ca3af; text-transform: uppercase; letter-spacing: .04em; margin-top: 2px; }
-      .pill-colon { font-size: 16px; font-weight: 700; color: #d1d5db; padding-bottom: 12px; }
-      .pill-msg { font-size: 14px; font-weight: 700; color: var(--c-val); flex: 1; }
-      .pill-due { font-size: 11px; color: var(--c-sub); width: 100%; margin-top: 2px; }
-
-      /* ════════════════════════════════
-         MODE: card
-      ════════════════════════════════ */
-      .card-root {
-        border-radius: 14px; overflow: hidden;
-        border: 1.5px solid var(--c-bd); background: var(--c-bg); width: 100%;
-        transition: border-color .4s, background .4s;
-      }
-      .warning .card-root,
-      .overdue .card-root { animation: pulse-glow 2.4s ease infinite; }
-      .card-hd {
-        padding: 12px 20px; border-bottom: 1px solid var(--c-bd);
-        display: flex; align-items: center; justify-content: space-between;
-      }
-      .card-hd-label {
-        font-size: 11px; font-weight: 700;
-        letter-spacing: .08em; text-transform: uppercase; color: var(--c-txt);
-      }
-      .card-badge {
-        font-size: 10px; font-weight: 700; letter-spacing: .06em;
-        text-transform: uppercase; padding: 2px 10px; border-radius: 999px;
-        color: #fff; background: var(--c-val);
-      }
-      .card-body { padding: 16px 20px 18px; }
-      .card-due  { font-size: 12px; color: #6b7280; margin-bottom: 14px; line-height: 1.5; }
-      .card-due strong { display: block; font-size: 13px; font-weight: 600; color: var(--c-val); margin-top: 2px; }
-      .card-digits { display: flex; align-items: flex-end; gap: 4px; margin-bottom: 12px; flex-wrap: wrap; justify-content: var(--dig-align, flex-start); }
-      .card-empty  { font-size: 13px; color: var(--c-sub); }
-      .card-hint      { font-size: 11px; color: var(--c-sub); margin-top: 4px; }
+      /* Card */
+      .card-root  { border-radius:14px; overflow:hidden; border:1.5px solid var(--c-bd); background:var(--c-bg); width:100%; transition:border-color .4s,background .4s; }
+      .warning .card-root, .overdue .card-root { animation:pulse-glow 2.4s ease infinite; }
+      .card-hd    { padding:12px 20px; border-bottom:1px solid var(--c-bd); display:flex; align-items:center; justify-content:space-between; }
+      .card-hd-label { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--c-txt); }
+      .card-badge { font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; padding:2px 10px; border-radius:999px; color:#fff; background:var(--c-val); }
+      .card-body  { padding:16px 20px 18px; }
+      .card-due   { font-size:12px; color:#6b7280; margin-bottom:14px; line-height:1.5; }
+      .card-due strong { display:block; font-size:13px; font-weight:600; color:var(--c-val); margin-top:2px; }
+      .card-digits { display:flex; align-items:flex-end; gap:4px; margin-bottom:12px; flex-wrap:wrap; justify-content:var(--dig-align,flex-start); }
+      .card-empty { font-size:13px; color:var(--c-sub); }
+      .card-hint  { font-size:11px; color:var(--c-sub); margin-top:4px; }
     `;
   }
 
-  /* ── Shared: format-driven digit blocks ──────────────────────── */
-  _renderTimeBlocks(f, cls) {
-    if (!f) return '';
-    const c = { block: 'digit-block', val: 'digit-val', unit: 'digit-unit', sep: 'colon', ...cls };
-    const fmt    = (this.timeFormat || 'DD HH:MM:SS').toUpperCase();
-    const parts  = fmt.split(/(DD|HH|MM|SS)/);
-    const values = { DD: f.d, HH: f.h, MM: f.m, SS: f.s };
-    const labels = { DD: 'days', HH: 'hrs', MM: 'min', SS: 'sec' };
-    const pad    = { DD: n => this._pad(n), HH: n => this._pad(n), MM: n => this._pad(n), SS: n => this._pad(n) };
-    return parts.map(p => {
-      if (p === 'DD' || p === 'HH' || p === 'MM' || p === 'SS') {
-        return html`<div class="${c.block}"><span class="${c.val}">${pad[p](values[p])}</span><span class="${c.unit}">${labels[p]}</span></div>`;
-      }
-      return p ? html`<span class="${c.sep}">${p}</span>` : '';
-    });
-  }
-
-  /* ── MODE: countdown ──────────────────────────────────────────── */
+  /* ── MODE: countdown ── */
   _renderCountdown() {
-    const s   = this._status;
-    const f   = this._format(this._remaining);
+    const s  = this._status;
+    const f  = this._smartFormat(this._remaining);
     const showDl = this._bool(this.showDeadline);
     const due = showDl ? this._formatDueDate() : '';
     const utc = showDl ? this._formatDueDateUTC() : '';
     const lbl = this.label;
-
     return html`
       <div class="${s}" style="${this._outerStyle()}">
         <div class="cd-root" style="${this._borderStyle()}">
@@ -542,8 +480,7 @@ class NWSla extends LitElement {
             </div>` : ''}
           ${f === null
             ? html`<div class="cd-empty-txt">No due date set</div>`
-            : html`<div class="cd-digits">${this._renderTimeBlocks(f)}</div>`
-          }
+            : html`<div class="cd-digits">${this._renderDigits(f)}</div>`}
           ${f !== null && due ? html`
             <div class="cd-footer">
               <span>${due}${utc ? html`<span class="due-utc">${utc}</span>` : ''}</span>
@@ -552,18 +489,16 @@ class NWSla extends LitElement {
       </div>`;
   }
 
-  /* ── MODE: split ─────────────────────────────────────────────── */
+  /* ── MODE: split ── */
   _renderSplit() {
-    const s   = this._status;
-    const f   = this._format(this._remaining);
+    const s  = this._status;
+    const f  = this._smartFormat(this._remaining);
     const showDl = this._bool(this.showDeadline);
     const due = showDl ? this._formatDueDate() : '';
     const utc = showDl ? this._formatDueDateUTC() : '';
     const splitCls = { block: 'split-dblock', val: 'split-dval', unit: 'split-dunit', sep: 'split-colon' };
-
     const icon = s === 'ok' ? '✓' : s === 'warning' ? '⚠' : s === 'overdue' ? '✕' : '–';
     const accentLbl = s === 'ok' ? 'ON TRACK' : s === 'warning' ? 'WARNING' : s === 'overdue' ? 'OVERDUE' : this.label || 'SLA';
-
     return html`
       <div class="${s}" style="${this._outerStyle()}">
         <div class="split-root" style="${this._borderStyle()}">
@@ -574,11 +509,9 @@ class NWSla extends LitElement {
           <div class="split-content">
             ${f === null
               ? html`<div class="split-empty">No due date set</div>`
-              : html`<div class="split-digits">${this._renderTimeBlocks(f, splitCls)}</div>`
-            }
+              : html`<div class="split-digits">${this._renderDigits(f, splitCls)}</div>`}
             ${due ? html`
-              <div class="split-due">
-                Due: <strong>${due}</strong>
+              <div class="split-due">Due: <strong>${due}</strong>
                 ${utc ? html`<span class="due-utc">${utc}</span>` : ''}
               </div>` : ''}
           </div>
@@ -586,16 +519,15 @@ class NWSla extends LitElement {
       </div>`;
   }
 
-  /* ── MODE: pill ───────────────────────────────────────────────── */
+  /* ── MODE: pill ── */
   _renderPill() {
-    const s   = this._status;
-    const f   = this._format(this._remaining);
+    const s  = this._status;
+    const f  = this._smartFormat(this._remaining);
     const lbl = this.label;
     const showDl = this._bool(this.showDeadline);
     const due = showDl ? this._formatDueDate() : '';
     const utc = showDl ? this._formatDueDateUTC() : '';
     const pillCls = { block: 'pill-dblock', val: 'pill-dval', unit: 'pill-dunit', sep: 'pill-colon' };
-
     return html`
       <div class="${s}" style="${this._outerStyle()}">
         <div class="pill-root">
@@ -603,24 +535,22 @@ class NWSla extends LitElement {
             ${lbl ? html`<span class="pill-lbl">${lbl}</span><span class="pill-sep"></span>` : ''}
             ${f === null
               ? html`<span class="pill-msg">No due date</span>`
-              : html`<div class="pill-cd">${this._renderTimeBlocks(f, pillCls)}</div>`
-            }
+              : html`<div class="pill-cd">${this._renderDigits(f, pillCls)}</div>`}
             ${due ? html`<span class="pill-due">${due}${utc ? html` · <span style="color:#9ca3af">${utc}</span>` : ''}</span>` : ''}
           </div>
         </div>
       </div>`;
   }
 
-  /* ── MODE: card ───────────────────────────────────────────────── */
+  /* ── MODE: card ── */
   _renderCard() {
-    const s    = this._status;
-    const f    = this._format(this._remaining);
+    const s  = this._status;
+    const f  = this._smartFormat(this._remaining);
     const showDl = this._bool(this.showDeadline);
-    const due  = showDl ? this._formatDueDate() : '';
-    const utc  = showDl ? this._formatDueDateUTC() : '';
+    const due = showDl ? this._formatDueDate() : '';
+    const utc = showDl ? this._formatDueDateUTC() : '';
     const warnH = this.warningThreshold || 24;
     const lbl   = this.label;
-
     return html`
       <div class="${s}" style="${this._outerStyle()}">
         <div class="card-root" style="${this._borderStyle()}">
@@ -632,30 +562,25 @@ class NWSla extends LitElement {
             </div>` : ''}
           <div class="card-body">
             ${due ? html`
-              <div class="card-due">
-                Due date
+              <div class="card-due">Due date
                 <strong>${due}</strong>
                 ${utc ? html`<span class="due-utc">${utc}</span>` : ''}
               </div>` : ''}
             ${f === null
               ? html`<div class="card-empty">No due date set</div>`
-              : html`<div class="card-digits">${this._renderTimeBlocks(f)}</div>`
-            }
-            ${f && !f.overdue && s === 'warning'
-              ? html`<div class="card-hint">Within ${warnH}h warning threshold</div>` : ''}
-            ${f && !f.overdue && s === 'ok'
-              ? html`<div class="card-hint">Warning at &lt;${warnH}h before deadline</div>` : ''}
+              : html`<div class="card-digits">${this._renderDigits(f)}</div>`}
+            ${f && !f.overdue && s === 'warning' ? html`<div class="card-hint">Within ${warnH}h warning threshold</div>` : ''}
+            ${f && !f.overdue && s === 'ok'      ? html`<div class="card-hint">Warning at &lt;${warnH}h before deadline</div>` : ''}
           </div>
         </div>
       </div>`;
   }
 
-  /* ── Main render ──────────────────────────────────────────────── */
   render() {
     const mode = (this.displayMode || 'countdown').toLowerCase();
     if (mode === 'split') return this._renderSplit();
-    if (mode === 'pill') return this._renderPill();
-    if (mode === 'card') return this._renderCard();
+    if (mode === 'pill')  return this._renderPill();
+    if (mode === 'card')  return this._renderCard();
     return this._renderCountdown();
   }
 }
