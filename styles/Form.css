@@ -128,6 +128,19 @@ div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) button * {
     background: transparent !important;
     color: #FFFFFF !important;
 }
+/* Remove the Group control's outer border */
+.nx-group-control-container,
+.nx-group-control-container.nx-group-control-container-border-color {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Remove the line under the header and the border around the body */
+.nx-group-control-container .nx-group-control-header,
+.nx-group-control-container .nx-group-control-body {
+  border: 0 !important;
+  box-shadow: none !important;
+}
 div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) button:hover {
     background: #6A2E85 !important;
     border-color: #6A2E85 !important;
