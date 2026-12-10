@@ -145,27 +145,30 @@ div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) button:hover 
     background: #6A2E85 !important;
     border-color: #6A2E85 !important;
 }
-.no-border,
-.no-border [class*="nx-repeating-section"],
-.no-border [class*="nx-repeating-section"]::before,
-.no-border [class*="nx-repeating-section"]::after,
-.no-border .nx-panel-body,
-.no-border .nx-panel-content {
+/* Repeating section items: don't reapply the page/form theme */
+#nx-form-container #nx-form-container,
+#nx-form-container #nx-form-container.nx-theme-page,
+#nx-form-container #nx-form-container > .nx-form,
+#nx-form-container #nx-form-container > .nx-theme-form,
+#nx-form-container .nx-form-runtime-content .nx-theme-form {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: 0 !important;
   opacity: 1 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-height: 0 !important;
 }
-/* Repeating section: no background, no opacity */
-ntx-repeating-section,
-ntx-repeating-section fieldset,
-ntx-repeating-section [class*="nx-repeating-section"],
-ntx-repeating-section [class*="nx-repeating-section"]::before,
-ntx-repeating-section [class*="nx-repeating-section"]::after,
-ntx-repeating-section .nx-panel-body,
-ntx-repeating-section .nx-panel-content {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  opacity: 1 !important;
+
+#nx-form-container #nx-form-container::before,
+#nx-form-container #nx-form-container::after,
+#nx-form-container #nx-form-container > .nx-form::before,
+#nx-form-container #nx-form-container > .nx-form::after {
+  display: none !important;
 }
