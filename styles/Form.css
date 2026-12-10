@@ -1,0 +1,134 @@
+/* ============================================================
+   Service Request form - aligned with the SR app theme
+   Navy #030A47 (header bar), brand purple #8439A6, pink #D60D8C,
+   page #FBF9FC, card border #ECE8F1, title text #1E1524
+   ============================================================ */
+div#nx-form-container,
+[dir] .nx-form.nx-theme-form {
+    background-color: transparent;
+    box-shadow: none;
+}
+/* full-height background: starts with the exact navy of the app header (no visible seam under
+   the navigation), fades through brand purple and blends into the app page colour */
+div#nx-form-container {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+    min-height: 100vh;
+    background-color: #FBF9FC;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    /* vertical only: navy at the top (same as the navigation bar), no left-to-right glow */
+    background-image: linear-gradient(180deg, #030A47 0px, #120B4F 160px, #2A1257 300px, #6A4A8C 420px, #E6D7ED 560px, #FBF9FC 680px, #FBF9FC 100%);
+}
+html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #FBF9FC;
+}
+
+.nx-form {
+    border: none;
+    padding: 0%;
+}
+.nx-form .nx-form-heading {
+    border: none;
+    padding-bottom: 15px;
+    background: transparent;
+}
+
+/* sections = white cards like the dashboard */
+.nx-form .row {
+    margin-bottom: 15px;
+    margin-top: 0;
+    background-color: #FFFFFF !important;
+    border: 1px solid #ECE8F1;
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(30,16,48,0.04), 0 12px 32px -18px rgba(30,16,48,0.18);
+}
+/* rows INSIDE a control (e.g. the uploaded-files list of the file upload) are not cards */
+.nx-form .row .row {
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background-color: transparent !important;
+}
+/* uploaded file chips: soft lavender border instead of the grey input border */
+.nx-form [class*="upload"] [class*="file"]:not(input):not(button) {
+    border-color: #E6D7ED !important;
+    border-radius: 10px !important;
+}
+.nx-group-control-container .nx-group-control-rows>*>.row {
+    margin: 0 -15px;
+    border: none;
+    box-shadow: none;
+}
+
+/* info note (AI notice) = soft lavender chip */
+.nx-form .row:has(.custom-back) {
+    background: transparent !important;
+    border: none;
+    box-shadow: none;
+}
+.nx-form .row:has(.custom-back) > div {
+    background: #F3ECF7;
+    border: 1px solid #E6D7ED;
+    border-radius: 12px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: #4F2264;
+    line-height: 1.6;
+}
+
+/* focus ring in brand purple */
+.nx-form input:focus, .nx-form textarea:focus, .nx-form select:focus {
+    border-color: #8439A6 !important;
+    box-shadow: 0 0 0 3px rgba(132,57,166,0.18) !important;
+}
+
+/* action bar (Submit) = white card without border, purple button */
+.nx-form .row:has(div[data-e2e="fc_container_actionpanel1"]),
+div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) .row {
+    border: none !important;
+    box-shadow: none !important;
+}
+.custom-panel-action button {
+    display: block !important;
+    margin: auto !important;
+}
+.row .nx-action-panel {
+    display: block !important;
+}
+div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) {
+    background: #FFFFFF !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 16px !important;
+    padding: 12px 14px !important;
+    font-size: 12px !important;
+    color: #5E5566 !important;
+    line-height: 1.6 !important;
+}
+/* inner containers: transparent (painting every inner div white also covered the Submit button) */
+div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) div:not(button div) {
+    background: transparent !important;
+    margin: auto;
+}
+div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) button {
+    margin: auto;
+    border-radius: 999px !important;
+    background: #8439A6 !important;
+    border-color: #8439A6 !important;
+    color: #FFFFFF !important;
+    font-weight: 600;
+    padding-left: 22px !important;
+    padding-right: 22px !important;
+    box-shadow: 0 8px 18px -10px rgba(132,57,166,0.8);
+}
+div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) button * {
+    background: transparent !important;
+    color: #FFFFFF !important;
+}
+div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) button:hover {
+    background: #6A2E85 !important;
+    border-color: #6A2E85 !important;
+}
