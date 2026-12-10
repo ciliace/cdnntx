@@ -145,3 +145,27 @@ div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) button:hover 
     background: #6A2E85 !important;
     border-color: #6A2E85 !important;
 }
+.no-border,
+.no-border [class*="nx-repeating-section"],
+.no-border [class*="nx-repeating-section"]::before,
+.no-border [class*="nx-repeating-section"]::after,
+.no-border .nx-panel-body,
+.no-border .nx-panel-content {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  opacity: 1 !important;
+}
+/* Repeating section: no background, no opacity */
+ntx-repeating-section,
+ntx-repeating-section fieldset,
+ntx-repeating-section [class*="nx-repeating-section"],
+ntx-repeating-section [class*="nx-repeating-section"]::before,
+ntx-repeating-section [class*="nx-repeating-section"]::after,
+ntx-repeating-section .nx-panel-body,
+ntx-repeating-section .nx-panel-content {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  opacity: 1 !important;
+}
