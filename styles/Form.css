@@ -172,3 +172,8 @@ div[fxlayout="row"]:has(div[data-e2e="fc_container_actionpanel1"]) button:hover 
 #nx-form-container #nx-form-container > .nx-form::after {
   display: none !important;
 }
+
+/* Hide a row when all of its control columns are hidden */
+.nx-row:not(:has(> [class*="col-"]:not([hidden]))) {
+  display: none !important;
+}
